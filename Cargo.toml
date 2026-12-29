@@ -1,0 +1,24 @@
+[package]
+name = "telegram-invite-bot"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.82"
+description = "Telegram bot that checks source-channel membership and issues one-time invite links"
+license = "MIT"
+publish = false
+
+[dependencies]
+teloxide = { version = "0.17", default-features = false, features = ["macros", "ctrlc_handler", "rustls"] }
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "net", "signal", "sync", "time", "io-util"] }
+dotenvy = "0.15"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+chrono = "0.4"
+libsql = { version = "0.10", default-features = false, features = ["remote", "tls"] }
+
+[profile.release]
+opt-level = "z"
+lto = true
+codegen-units = 1
+strip = true
+panic = "abort"

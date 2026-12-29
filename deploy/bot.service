@@ -1,0 +1,21 @@
+[Unit]
+Description=Telegram One-Time Invite Bot
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=botuser
+Group=botuser
+WorkingDirectory=/opt/telegram-invite-bot
+EnvironmentFile=/opt/telegram-invite-bot/.env
+ExecStart=/opt/telegram-invite-bot/telegram-invite-bot
+Restart=always
+RestartSec=5
+TimeoutStopSec=20
+KillSignal=SIGTERM
+NoNewPrivileges=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

@@ -27,7 +27,9 @@ ENV HEALTH_PORT=8080
 
 EXPOSE 8080
 
-HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
+STOPSIGNAL SIGTERM
+
+HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=3 \
     CMD ["/usr/local/bin/telegram-invite-bot", "healthcheck"]
 
 CMD ["/usr/local/bin/telegram-invite-bot"]

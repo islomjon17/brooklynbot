@@ -1,4 +1,4 @@
-.PHONY: fmt clippy test build run docker docker-up docker-down deploy
+.PHONY: fmt clippy test build run docker docker-up docker-down deploy fly-deploy
 
 fmt:
 	cargo fmt --all
@@ -26,3 +26,6 @@ docker-down:
 
 deploy:
 	bash deploy/deploy.sh
+
+fly-deploy:
+	fly deploy

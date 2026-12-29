@@ -81,6 +81,26 @@ docker compose ps
 
 The container runs as a non-root user and exposes `/health` on port `8080`.
 
+## Fly.io
+
+The bot uses Telegram long polling, so it does not need a webhook. Fly.io only needs the HTTP health endpoint on port `8080`. Machines stay running (`auto_stop_machines = "off"`).
+
+Set secrets, then deploy:
+
+```bash
+fly secrets set \
+  BOT_TOKEN=... \
+  SOURCE_CHANNEL_ID=... \
+  TARGET_CHANNEL_ID=... \
+  TURSO_DATABASE_URL=... \
+  TURSO_AUTH_TOKEN=...
+fly deploy
+```
+
+Do not put tokens in `fly.toml`. Check health at `https://brooklynbot.fly.dev/health`.
+
+Fly.io: bot long polling ishlatadi, webhook kerak emas. Secretlarni `fly secrets set` bilan bering, keyin `fly deploy` qiling.
+
 ## Server deployment / Serverga joylash
 
 1. Install Rust, or copy a prebuilt release binary.

@@ -19,4 +19,5 @@ bot-err.txt
 .vscode
 Makefile
 docker-compose.yml
+fly.toml
 LICENSE

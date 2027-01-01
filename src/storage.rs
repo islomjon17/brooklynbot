@@ -13,6 +13,13 @@ pub struct StoredLink {
     pub expire_at: Option<i64>,
 }
 
+#[derive(Debug, Clone, Default)]
+pub struct BotSettings {
+    pub paid_mode: bool,
+    pub price: String,
+    pub admin_username: String,
+}
+
 impl Storage {
     pub async fn connect(database_url: &str, auth_token: &str) -> libsql::Result<Self> {
         let db = Builder::new_remote(database_url.to_string(), auth_token.to_string())
@@ -29,10 +36,68 @@ impl Storage {
                 used INTEGER NOT NULL DEFAULT 0
             );
             CREATE INDEX IF NOT EXISTS idx_links_invite_link ON links(invite_link);
+            CREATE TABLE IF NOT EXISTS settings (
+                id INTEGER PRIMARY KEY CHECK (id = 1),
+                paid_mode INTEGER NOT NULL DEFAULT 0,
+                price TEXT NOT NULL DEFAULT '',
+                admin_username TEXT NOT NULL DEFAULT ''
+            );
+            INSERT OR IGNORE INTO settings (id, paid_mode, price, admin_username)
+            VALUES (1, 0, '', '');
             ",
         )
         .await?;
         Ok(Self { conn })
+    }
+
+    pub async fn settings(&self) -> libsql::Result<BotSettings> {
+        let mut rows = self
+            .conn
+            .query(
+                "SELECT paid_mode, price, admin_username FROM settings WHERE id = 1",
+                (),
+            )
+            .await?;
+
+        let Some(row) = rows.next().await? else {
+            return Ok(BotSettings::default());
+        };
+
+        let paid_mode: i64 = row.get(0)?;
+        let price: String = row.get(1)?;
+        let admin_username: String = row.get(2)?;
+        Ok(BotSettings {
+            paid_mode: paid_mode != 0,
+            price,
+            admin_username,
+        })
+    }
+
+    pub async fn set_paid_mode(&self, enabled: bool) -> libsql::Result<()> {
+        self.conn
+            .execute(
+                "UPDATE settings SET paid_mode = ?1 WHERE id = 1",
+                [if enabled { 1 } else { 0 }],
+            )
+            .await?;
+        Ok(())
+    }
+
+    pub async fn set_price(&self, price: &str) -> libsql::Result<()> {
+        self.conn
+            .execute("UPDATE settings SET price = ?1 WHERE id = 1", [price])
+            .await?;
+        Ok(())
+    }
+
+    pub async fn set_admin_username(&self, admin_username: &str) -> libsql::Result<()> {
+        self.conn
+            .execute(
+                "UPDATE settings SET admin_username = ?1 WHERE id = 1",
+                [admin_username],
+            )
+            .await?;
+        Ok(())
     }
 
     pub async fn active_link(&self, user_id: u64) -> libsql::Result<Option<StoredLink>> {

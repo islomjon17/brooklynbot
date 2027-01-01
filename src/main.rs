@@ -65,8 +65,17 @@ async fn run() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         }
     }
 
+    if config.admin_ids.is_empty() {
+        tracing::warn!("ADMIN_IDS is empty; admin commands will be denied");
+    }
+
     let storage = Storage::connect(&config.turso_database_url, &config.turso_auth_token).await?;
     storage.ping().await?;
+    let settings = storage.settings().await?;
+    tracing::info!(
+        paid_mode = settings.paid_mode,
+        "Loaded bot settings from Turso"
+    );
 
     let health_storage = storage.clone();
     let health_port = config.health_port;

@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::str::FromStr;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -12,15 +13,36 @@ use tokio::sync::Mutex;
 use crate::config::Config;
 use crate::invite;
 use crate::membership;
-use crate::storage::Storage;
+use crate::storage::{BotSettings, Storage};
 
 #[derive(BotCommands, Clone)]
-#[command(rename_rule = "lowercase", description = "Buyruqlar:")]
+#[command(rename_rule = "snake_case", description = "Buyruqlar:")]
 pub enum Command {
     #[command(description = "Botni ishga tushirish")]
     Start,
     #[command(description = "Target kanal uchun bir martalik link olish")]
     Getlink,
+    #[command(description = "enable paid mode")]
+    PaidOn,
+    #[command(description = "disable paid mode")]
+    PaidOff,
+    #[command(description = "set joining price")]
+    SetPrice(CommandArg),
+    #[command(description = "set admin username")]
+    SetAdmin(CommandArg),
+    #[command(description = "show current settings")]
+    Settings,
+}
+
+#[derive(Clone, Debug)]
+pub struct CommandArg(String);
+
+impl FromStr for CommandArg {
+    type Err = String;
+
+    fn from_str(value: &str) -> Result<Self, Self::Err> {
+        Ok(Self(value.trim().to_string()))
+    }
 }
 
 #[derive(Clone, Default)]
@@ -59,9 +81,55 @@ pub async fn command_handler(
     };
 
     match cmd {
-        Command::Start => send_start(&bot, msg.chat.id).await?,
+        Command::Start => send_start(&bot, msg.chat.id, &storage).await?,
         Command::Getlink => {
             process_get_link(&bot, msg.chat.id, user.id, &config, &storage, &limiter).await?;
+        }
+        Command::PaidOn => {
+            handle_admin_command(&bot, msg.chat.id, user.id, &config, || async {
+                storage.set_paid_mode(true).await?;
+                Ok("Pullik rejim yoqildi. Bonus kanal tekshiruvi o‘chirildi.".to_string())
+            })
+            .await?;
+        }
+        Command::PaidOff => {
+            handle_admin_command(&bot, msg.chat.id, user.id, &config, || async {
+                storage.set_paid_mode(false).await?;
+                Ok("Pullik rejim o‘chirildi. Bonus kanal tekshiruvi yoqildi.".to_string())
+            })
+            .await?;
+        }
+        Command::SetPrice(raw_price) => {
+            handle_admin_command(&bot, msg.chat.id, user.id, &config, || async {
+                let Some(price) = parse_price(&raw_price.0) else {
+                    return Ok(
+                        "Narx musbat butun son bo‘lishi kerak. Masalan: /set_price 50000"
+                            .to_string(),
+                    );
+                };
+                storage.set_price(&price).await?;
+                Ok(format!("Narx saqlandi: {price}"))
+            })
+            .await?;
+        }
+        Command::SetAdmin(raw_username) => {
+            handle_admin_command(&bot, msg.chat.id, user.id, &config, || async {
+                let Some(admin_username) = normalize_admin_username(&raw_username.0) else {
+                    return Ok(
+                        "Admin username noto‘g‘ri. Masalan: /set_admin @username".to_string()
+                    );
+                };
+                storage.set_admin_username(&admin_username).await?;
+                Ok(format!("Admin saqlandi: {admin_username}"))
+            })
+            .await?;
+        }
+        Command::Settings => {
+            handle_admin_command(&bot, msg.chat.id, user.id, &config, || async {
+                let settings = storage.settings().await?;
+                Ok(settings_text(&settings))
+            })
+            .await?;
         }
     }
 
@@ -131,7 +199,57 @@ pub async fn chat_member_handler(
     Ok(())
 }
 
-async fn send_start(bot: &Bot, chat_id: ChatId) -> ResponseResult<()> {
+async fn handle_admin_command<F, Fut>(
+    bot: &Bot,
+    chat_id: ChatId,
+    user_id: UserId,
+    config: &Config,
+    action: F,
+) -> ResponseResult<()>
+where
+    F: FnOnce() -> Fut,
+    Fut: std::future::Future<Output = Result<String, libsql::Error>>,
+{
+    if !config.is_admin(user_id.0) {
+        bot.send_message(chat_id, "Ruxsat yo‘q").await?;
+        return Ok(());
+    }
+
+    match action().await {
+        Ok(text) => {
+            bot.send_message(chat_id, text).await?;
+        }
+        Err(error) => {
+            tracing::error!(%error, "Admin command failed");
+            bot.send_message(
+                chat_id,
+                "Sozlamani saqlab bo‘lmadi. Keyinroq qayta urinib ko‘ring.",
+            )
+            .await?;
+        }
+    }
+
+    Ok(())
+}
+
+async fn send_start(bot: &Bot, chat_id: ChatId, storage: &Storage) -> ResponseResult<()> {
+    match storage.settings().await {
+        Ok(settings) if settings.paid_mode => {
+            bot.send_message(chat_id, paid_mode_text(&settings)).await?;
+            return Ok(());
+        }
+        Ok(_) => {}
+        Err(error) => {
+            tracing::error!(%error, "Failed to read bot settings");
+            bot.send_message(
+                chat_id,
+                "Sozlamalarni o‘qib bo‘lmadi. Keyinroq qayta urinib ko‘ring.",
+            )
+            .await?;
+            return Ok(());
+        }
+    }
+
     bot.send_message(
         chat_id,
         "Salom! Source kanalga a’zo bo‘lganingizni tekshirib, Target kanal uchun bir martalik link beraman.\n\n\
@@ -150,6 +268,23 @@ async fn process_get_link(
     storage: &Storage,
     limiter: &RateLimiter,
 ) -> ResponseResult<()> {
+    match storage.settings().await {
+        Ok(settings) if settings.paid_mode => {
+            bot.send_message(chat_id, paid_mode_text(&settings)).await?;
+            return Ok(());
+        }
+        Ok(_) => {}
+        Err(error) => {
+            tracing::error!(%error, "Failed to read bot settings");
+            bot.send_message(
+                chat_id,
+                "Sozlamalarni o‘qib bo‘lmadi. Keyinroq qayta urinib ko‘ring.",
+            )
+            .await?;
+            return Ok(());
+        }
+    }
+
     if !limiter
         .allow(user_id.0, Duration::from_secs(config.rate_limit_seconds))
         .await
@@ -274,6 +409,60 @@ fn existing_link_text(link: &str, expire_at: Option<i64>) -> String {
     )
 }
 
+fn paid_mode_text(settings: &BotSettings) -> String {
+    let price = display_or_dash(&settings.price);
+    let admin = display_admin(&settings.admin_username);
+    format!(
+        "Bu kanal pullik bo‘lib qoldi.\n\n\
+         Qo‘shilish narxi: {price}\n\n\
+         To‘lov uchun adminga yozing: {admin}"
+    )
+}
+
+fn settings_text(settings: &BotSettings) -> String {
+    let paid = if settings.paid_mode { "ON" } else { "OFF" };
+    let bonus = if settings.paid_mode { "OFF" } else { "ON" };
+    format!(
+        "Paid mode: {paid}\n\
+         Price: {}\n\
+         Admin: {}\n\
+         Bonus check: {bonus}",
+        display_or_dash(&settings.price),
+        display_admin(&settings.admin_username)
+    )
+}
+
+fn display_or_dash(value: &str) -> &str {
+    if value.trim().is_empty() {
+        "—"
+    } else {
+        value
+    }
+}
+
+fn display_admin(value: &str) -> String {
+    if value.trim().is_empty() {
+        "—".to_string()
+    } else if value.starts_with('@') {
+        value.to_string()
+    } else {
+        format!("@{value}")
+    }
+}
+
+pub fn parse_price(value: &str) -> Option<String> {
+    let number = value.trim().parse::<u64>().ok()?;
+    (number > 0).then(|| number.to_string())
+}
+
+pub fn normalize_admin_username(value: &str) -> Option<String> {
+    let username = value.trim().trim_start_matches('@');
+    if username.is_empty() || username.chars().any(char::is_whitespace) {
+        return None;
+    }
+    Some(format!("@{username}"))
+}
+
 fn chat_matches(chat: &Chat, recipient: &Recipient) -> bool {
     match recipient {
         Recipient::Id(id) => chat.id == *id,
@@ -281,5 +470,31 @@ fn chat_matches(chat: &Chat, recipient: &Recipient) -> bool {
             let expected = username.trim_start_matches('@');
             chat_username.eq_ignore_ascii_case(expected)
         }),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_positive_price() {
+        assert_eq!(parse_price("50000"), Some("50000".into()));
+        assert_eq!(parse_price(" 12 "), Some("12".into()));
+        assert_eq!(parse_price("0"), None);
+        assert_eq!(parse_price("abc"), None);
+    }
+
+    #[test]
+    fn normalizes_admin_username() {
+        assert_eq!(
+            normalize_admin_username("@brooklyn_admin"),
+            Some("@brooklyn_admin".into())
+        );
+        assert_eq!(
+            normalize_admin_username("brooklyn_admin"),
+            Some("@brooklyn_admin".into())
+        );
+        assert_eq!(normalize_admin_username("  "), None);
     }
 }

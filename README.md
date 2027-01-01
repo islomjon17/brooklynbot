@@ -12,6 +12,7 @@ Rust + teloxide bot: Source kanal a’zoligini tekshiradi va Target kanal uchun 
 - One active unused link per user in Turso
 - `chat_member` updates mark a link as used
 - Rate limiting, structured logging, healthcheck, graceful shutdown
+- Admin-only paid mode: `/paid_on`, `/paid_off`, `/set_price`, `/set_admin`, `/settings`
 
 ## Requirements / Talablar
 
@@ -40,6 +41,7 @@ cp .env.example .env
 | `LINK_EXPIRE_SECONDS` | no | Optional invite expiry in seconds |
 | `RATE_LIMIT_SECONDS` | no | Per-user cooldown, default `5` |
 | `HEALTH_PORT` | no | Healthcheck port, default `8080` |
+| `ADMIN_IDS` | no | Comma-separated Telegram user IDs allowed to run admin commands |
 
 ## Local run / Lokal ishga tushirish
 
@@ -93,7 +95,8 @@ fly secrets set \
   SOURCE_CHANNEL_ID=... \
   TARGET_CHANNEL_ID=... \
   TURSO_DATABASE_URL=... \
-  TURSO_AUTH_TOKEN=...
+  TURSO_AUTH_TOKEN=... \
+  ADMIN_IDS=123456789
 fly deploy
 ```
 
@@ -133,12 +136,19 @@ Pushes and pull requests run formatting, Clippy, tests, and a release build on U
 |---------|--------|
 | `/start` | Start the bot |
 | `/getlink` | Request a one-time invite link |
+| `/paid_on` | Admin: enable paid mode and skip the bonus-channel check |
+| `/paid_off` | Admin: disable paid mode and restore the bonus-channel check |
+| `/set_price 50000` | Admin: set the joining price |
+| `/set_admin @username` | Admin: set the username shown to users |
+| `/settings` | Admin: show paid mode, price, admin, and bonus check |
 
 ## Notes / Eslatmalar
 
 - A one-time link expires after the first successful join.
 - If a user forwards the link, the first person who opens it can join.
 - Keep `BOT_TOKEN` and `TURSO_AUTH_TOKEN` out of Git.
+- When paid mode is on, the bot does not check Source Channel membership and does not issue invite links.
+- Paid-mode settings are stored in Turso and survive restarts.
 
 ## License
 

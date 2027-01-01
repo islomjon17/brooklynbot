@@ -2,7 +2,7 @@
 # See https://fly.io/docs/reference/configuration/
 #
 # Secrets are not stored here. Set them with:
-#   fly secrets set BOT_TOKEN=... SOURCE_CHANNEL_ID=... TARGET_CHANNEL_ID=... TURSO_DATABASE_URL=... TURSO_AUTH_TOKEN=...
+#   fly secrets set BOT_TOKEN=... SOURCE_CHANNEL_ID=... TARGET_CHANNEL_ID=... TURSO_DATABASE_URL=... TURSO_AUTH_TOKEN=... ADMIN_IDS=...
 
 app = "brooklynbot"
 primary_region = "fra"

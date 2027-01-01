@@ -1,3 +1,4 @@
+use std::collections::HashSet;
 use std::env;
 use std::fmt;
 
@@ -14,6 +15,13 @@ pub struct Config {
     pub turso_auth_token: String,
     pub rate_limit_seconds: u64,
     pub health_port: u16,
+    pub admin_ids: HashSet<u64>,
+}
+
+impl Config {
+    pub fn is_admin(&self, user_id: u64) -> bool {
+        self.admin_ids.contains(&user_id)
+    }
 }
 
 #[derive(Debug)]
@@ -45,6 +53,7 @@ impl fmt::Debug for Config {
             .field("turso_auth_token", &"<redacted>")
             .field("rate_limit_seconds", &self.rate_limit_seconds)
             .field("health_port", &self.health_port)
+            .field("admin_ids", &self.admin_ids)
             .finish()
     }
 }
@@ -72,8 +81,28 @@ impl Config {
             turso_auth_token: required_var("TURSO_AUTH_TOKEN")?,
             rate_limit_seconds: optional_parse("RATE_LIMIT_SECONDS")?.unwrap_or(5),
             health_port: optional_parse("HEALTH_PORT")?.unwrap_or(8080),
+            admin_ids: parse_admin_ids(env::var("ADMIN_IDS").ok().as_deref())?,
         })
     }
+}
+
+pub fn parse_admin_ids(raw: Option<&str>) -> Result<HashSet<u64>, ConfigError> {
+    let Some(raw) = raw.map(str::trim).filter(|value| !value.is_empty()) else {
+        return Ok(HashSet::new());
+    };
+
+    let mut ids = HashSet::new();
+    for part in raw.split(',') {
+        let part = part.trim();
+        if part.is_empty() {
+            continue;
+        }
+        let id = part
+            .parse::<u64>()
+            .map_err(|_| ConfigError::Invalid("ADMIN_IDS"))?;
+        ids.insert(id);
+    }
+    Ok(ids)
 }
 
 pub fn load_env() {
@@ -153,5 +182,15 @@ mod tests {
             parse_recipient("brooklyn"),
             Recipient::ChannelUsername("@brooklyn".into())
         );
+    }
+
+    #[test]
+    fn parses_admin_ids() {
+        let ids = parse_admin_ids(Some(" 11, 22,11 ")).unwrap();
+        assert!(ids.contains(&11));
+        assert!(ids.contains(&22));
+        assert_eq!(ids.len(), 2);
+        assert!(parse_admin_ids(None).unwrap().is_empty());
+        assert!(parse_admin_ids(Some("abc")).is_err());
     }
 }
